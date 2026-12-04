@@ -1,0 +1,48 @@
+# One-shot demo seed: waits for the API migrations to create the tasks
+# table, then loads seed.sql only if the table is still empty.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rust-rl-seed
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: postgres:16-alpine
+          env:
+            - name: PGHOST
+              value: rust-rl-postgres
+            - name: PGUSER
+              value: rust_rl
+            - name: PGDATABASE
+              value: rust_rl_task_api
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rust-rl-task-api-db
+                  key: POSTGRES_PASSWORD
+          command:
+            - sh
+            - -c
+            - |
+              for i in $(seq 1 60); do
+                if psql -tAc "SELECT 1 FROM tasks LIMIT 1" >/dev/null 2>&1; then break; fi
+                sleep 10
+              done
+              C=$(psql -tAc "SELECT count(*) FROM tasks")
+              if [ "$C" = "0" ]; then
+                psql -v ON_ERROR_STOP=1 -f /seed/seed.sql && echo SEEDED
+              else
+                echo "tasks already present: $C"
+              fi
+          volumeMounts:
+            - name: seed
+              mountPath: /seed
+              readOnly: true
+      volumes:
+        - name: seed
+          configMap:
+            name: rust-rl-seed

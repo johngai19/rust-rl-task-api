@@ -1,0 +1,22 @@
+# Public face is Cloudflare-proxied; TLS terminates at the Cloudflare edge
+# (same shape as blog-staging/nextjs-poc). No cert-manager TLS section:
+# letsencrypt-prod DNS01 does not cover ngaisphere.com (John 2026-11-15).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rust-rl-task-api
+  labels:
+    app: rust-rl-task-api
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: rust-rl-tasks.ngaisphere.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rust-rl-task-api
+                port:
+                  number: 80

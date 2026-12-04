@@ -1,0 +1,70 @@
+# rust-rl-task-api — GitOps manifests (Hong Kong cluster, Argo CD).
+# Image tag is written back here by CI (deploy/kustomization.yaml newTag).
+# DATABASE_URL comes from the cluster Secret rust-rl-task-api-db (applied
+# out-of-band via Semaphore k8s-db-secret-apply; never in git).
+# Ingress is plain HTTP on purpose: the public face is Cloudflare-proxied
+# (like blog-staging/nextjs-poc) and Cloudflare terminates TLS at the edge.
+# ngaisphere.com is deliberately outside the cluster's cert-manager DNS01
+# zones and external-dns filters (John 2026-11-15), so no TLS section and
+# no cert-manager/external-dns annotations here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rust-rl-task-api
+  labels:
+    app: rust-rl-task-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: rust-rl-task-api
+  template:
+    metadata:
+      labels:
+        app: rust-rl-task-api
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: rust-rl-task-api
+      containers:
+        - name: app
+          image: ghcr.io/johngai19/rust-rl-task-api
+          ports:
+            - containerPort: 3000
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: "3000"
+            - name: RUST_LOG
+              value: "rust_rl_task_api=info,tower_http=info"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: rust-rl-task-api-db
+                  key: DATABASE_URL
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi

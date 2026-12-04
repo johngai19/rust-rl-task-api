@@ -1,0 +1,68 @@
+# Demo-only Postgres 16 for rust-rl-task-api (in-namespace, demo data only).
+# NEVER point this app at any production database. Password comes from the
+# cluster Secret rust-rl-task-api-db (Semaphore k8s-db-secret-apply).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rust-rl-postgres
+  labels:
+    app: rust-rl-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rust-rl-postgres
+  template:
+    metadata:
+      labels:
+        app: rust-rl-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: rust_rl
+            - name: POSTGRES_DB
+              value: rust_rl_task_api
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rust-rl-task-api-db
+                  key: POSTGRES_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "rust_rl", "-d", "rust_rl_task_api"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: rust-rl-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rust-rl-postgres
+  labels:
+    app: rust-rl-postgres
+spec:
+  type: ClusterIP
+  selector:
+    app: rust-rl-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
