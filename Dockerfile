@@ -35,3 +35,4 @@ ENV PORT=3000
 EXPOSE 3000
 
 CMD ["./rust-rl-task-api"]
+# Version-flip probe 2026-12-04: pipeline redeploy check (no behaviour change).
