@@ -1,14 +1,14 @@
-//! rust-rl-task-api — training-task queue API.
+﻿//! rust-rl-task-api — training-task queue API.
 //!
 //! Routes (see docs/API.md for the full contract):
 //! * `GET  /health` / `GET /ready` — liveness / DB readiness probes.
-//! * `GET  /tasks`, `POST /tasks`, `GET /tasks/:id`, `PATCH /tasks/:id`,
-//!   `DELETE /tasks/:id` — task CRUD.
+//! * `GET  /tasks`, `POST /tasks`, `GET /tasks/{id}`, `PATCH /tasks/{id}`,
+//!   `DELETE /tasks/{id}` — task CRUD.
 //! * `POST /tasks/claim` — claim one pending task with
 //!   `SELECT ... FOR UPDATE SKIP LOCKED` (see [`claim_task`]).
-//! * `POST /tasks/:id/complete`, `POST /tasks/:id/fail`,
-//!   `POST /tasks/:id/retry` — task lifecycle.
-//! * `POST /tasks/:id/evaluate` — deterministic rubric evaluation
+//! * `POST /tasks/{id}/complete`, `POST /tasks/{id}/fail`,
+//!   `POST /tasks/{id}/retry` — task lifecycle.
+//! * `POST /tasks/{id}/evaluate` — deterministic rubric evaluation
 //!   (see [`eval`]) without changing task state.
 //!
 //! The static dashboard in `static/` is served from `/` as a fallback
@@ -22,7 +22,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{get, post},
     Json, Router,
 };
 use chrono::{DateTime, Utc};
@@ -210,11 +210,11 @@ pub fn build_app(state: AppState) -> Router {
         .route("/ready", get(readiness))
         .route("/tasks", get(list_tasks).post(create_task))
         .route("/tasks/claim", post(claim_task))
-        .route("/tasks/:id", get(get_task).patch(update_task).delete(delete_task))
-        .route("/tasks/:id/complete", post(complete_task))
-        .route("/tasks/:id/fail", post(fail_task))
-        .route("/tasks/:id/retry", post(retry_task))
-        .route("/tasks/:id/evaluate", post(evaluate_task))
+        .route("/tasks/{id}", get(get_task).patch(update_task).delete(delete_task))
+        .route("/tasks/{id}/complete", post(complete_task))
+        .route("/tasks/{id}/fail", post(fail_task))
+        .route("/tasks/{id}/retry", post(retry_task))
+        .route("/tasks/{id}/evaluate", post(evaluate_task))
         .fallback_service(tower_http::services::ServeDir::new("static"))
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
@@ -252,8 +252,8 @@ async fn list_tasks(
          ORDER BY priority DESC, created_at ASC \
          LIMIT $3 OFFSET $4",
     )
-    .bind(q.status)
-    .bind(q.kind)
+    .bind(status.clone())
+    .bind(kind.clone())
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.pool)
@@ -264,8 +264,8 @@ async fn list_tasks(
          WHERE ($1::text IS NULL OR status = $1) \
            AND ($2::text IS NULL OR kind = $2)",
     )
-    .bind(q.status.clone())
-    .bind(q.kind.clone())
+    .bind(status)
+    .bind(kind)
     .fetch_one(&state.pool)
     .await?;
     Ok(Json(json!({ "tasks": tasks, "total": total, "limit": limit, "offset": offset })))
@@ -481,7 +481,7 @@ async fn fail_task(
     let (status, next_retry_at) = if attempts >= task.max_attempts {
         ("failed", None)
     } else {
-        let delay_secs = (5_i64 * 2_i64.pow((attempts.saturating_sub(1)) as u32)).min(300);
+        let delay_secs = backoff_seconds(attempts);
         (
             "pending",
             Some(Utc::now() + chrono::Duration::seconds(delay_secs)),
@@ -554,8 +554,13 @@ async fn fetch_task(pool: &PgPool, id: Uuid) -> ApiResult<Task> {
 }
 
 /// Backoff delay used after a failure, in seconds (pure function, tested).
+///
+/// 5s, 10s, 20s, … capped at 300s. The exponent is clamped to 6 because
+/// 5 * 2^6 = 320 already exceeds the cap — without the clamp,
+/// `2_i64.pow(n)` overflows for large `attempts` (debug builds panic).
 pub fn backoff_seconds(attempts: i32) -> i64 {
-    (5_i64 * 2_i64.pow(attempts.saturating_sub(1).max(0) as u32)).min(300)
+    let exp = attempts.saturating_sub(1).max(0).min(6) as u32;
+    (5_i64 * 2_i64.pow(exp)).min(300)
 }
 
 #[allow(dead_code)]

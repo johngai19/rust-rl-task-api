@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rust_rl
+      POSTGRES_PASSWORD: dev-only-password
+      POSTGRES_DB: rust_rl_task_api
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rust_rl -d rust_rl_task_api"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://rust_rl:dev-only-password@db:5432/rust_rl_task_api
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      RUST_LOG: rust_rl_task_api=info,tower_http=info
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
