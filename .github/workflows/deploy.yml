@@ -1,0 +1,57 @@
+name: deploy
+# CI: build image -> GHCR -> write tag back to deploy/ (Argo CD syncs it).
+# Runs on GitHub-hosted runners: this repo is public, so ubuntu-latest works.
+# (The fleet ARC scale sets cover nextjs-poc/hkrealestate only; no ARC set
+# exists for this repo and the runner App is not installed on it.)
+# The build id is stamped into static/build-id.txt (served by the app's
+# static fallback) so a redeploy/version flip is observable from the
+# public internet.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "deploy/**"
+permissions:
+  contents: write
+  packages: write
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute image tag
+        id: tag
+        run: echo "tag=sha-$(echo ${{ github.sha }} | cut -c1-7)" >> "$GITHUB_OUTPUT"
+      - name: Stamp build id (served at /build-id.txt)
+        run: echo "${{ steps.tag.outputs.tag }}" > static/build-id.txt
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Build image
+        run: docker build -t ghcr.io/johngai19/rust-rl-task-api:${{ steps.tag.outputs.tag }} .
+      - name: Push image
+        run: docker push ghcr.io/johngai19/rust-rl-task-api:${{ steps.tag.outputs.tag }}
+      - name: Write back image tag (GitOps)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git checkout -B main origin/main
+            sed -i "s/newTag: .*/newTag: ${{ steps.tag.outputs.tag }}/" deploy/kustomization.yaml
+            git add deploy/kustomization.yaml
+            if git diff --cached --quiet; then
+              echo "newTag already ${{ steps.tag.outputs.tag }} on origin/main; nothing to write back"
+              exit 0
+            fi
+            git commit -m "deploy: ${{ steps.tag.outputs.tag }} [skip ci]"
+            if git push origin main; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt); re-basing on latest origin/main and retrying"
+            sleep 3
+          done
+          echo "write back failed after 3 attempts" >&2
+          exit 1
