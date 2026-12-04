@@ -11,4 +11,4 @@ resources:
   - ingress.yaml
 images:
   - name: ghcr.io/johngai19/rust-rl-task-api
-    newTag: sha-df9b648
+    newTag: sha-fc8301d
