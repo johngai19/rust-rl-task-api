@@ -9,7 +9,8 @@
 //!
 //! Generic checks always run: the result must be a JSON object, must carry
 //! an `answer` field, and any numeric `score` field must be in [0, 100].
-//! Every check is weighted equally; the final score is
+//! Correction: an earlier draft said every check weighs the same. It does
+//! not — `exact_match_answer` weighs 2, the rest weigh 1. The final score is
 //! `100 * passed_weight / total_weight`, rounded to two decimals.
 //! No randomness, no wall-clock, no I/O — the same (spec, result) pair
 //! always yields the same score and breakdown.
@@ -99,7 +100,7 @@ pub fn evaluate(spec: &Value, result: &Value) -> Evaluation {
                 Some(v) => format!("expected {expected}, got {v}"),
                 None => format!("expected {expected}, got no 'answer' field"),
             },
-            weight: 2.0, // exact match counts double: it is the core of the task.
+            weight: 2.0, // exact match counts double.
         });
     }
 

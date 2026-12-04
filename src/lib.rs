@@ -377,7 +377,7 @@ async fn delete_task(State(state): State<AppState>, Path(id): Path<Uuid>) -> Api
 /// `FOR UPDATE` takes a row lock so no other transaction can claim the
 /// same row; `SKIP LOCKED` makes concurrent claimants skip rows already
 /// locked by someone else instead of blocking, so N workers claiming at
-/// once each get a different task (or a clean 409 when the queue is empty).
+/// once each get a different task, or a 409 when the queue is empty.
 /// The status flip to `claimed` happens in the same transaction, so the
 /// claim is atomic: a task is either claimed by exactly one worker or
 /// still pending — never double-claimed.

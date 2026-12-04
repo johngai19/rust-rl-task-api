@@ -199,7 +199,8 @@ curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/evaluate \
 The rubric (see `src/eval.rs`): generic checks always run (result is an
 object, has an `answer`, numeric `score` field in [0, 100]); spec-declared
 checks add `exact_match_answer` (weight 2), one check per
-`required_fields` entry, and one `range:<field>` check per `ranges` entry.
+`required_fields` entry, and one `range:<field>` check per `ranges` entry
+(all other checks weight 1).
 Score = `100 * passed_weight / total_weight`, rounded to 2 decimals. No
 randomness, no clock, no I/O — the same (spec, result) pair always yields
 the same score and breakdown.

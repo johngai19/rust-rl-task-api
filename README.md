@@ -1,13 +1,8 @@
 # rust-rl-task-api
 
-A Rust backend API (Axum + Tokio + Postgres) for a **training-task queue
-with a deterministic evaluation harness** — the kind of service that sits
-behind RL training runs: workers pull tasks, submit results, and every
-result is scored against a declared rubric, reproducibly.
-
-Built as a portfolio piece for a Rust backend / RL training-environments
-role: small enough to read in one sitting, real enough to run — Postgres
-backing, concurrent-safe claiming, retry backoff, and a live dashboard.
+I built this as a training-task queue API in Rust (Axum 0.8, Tokio, sqlx,
+Postgres 16). Workers pull tasks, submit results, and I score each result against a rubric declared in the task
+payload. The same binary serves a static dashboard at `/`.
 
 ## What it does
 
@@ -48,7 +43,7 @@ Full endpoint contract with curl examples: [`docs/API.md`](docs/API.md).
                     └─────────────────────┘
 ```
 
-Design decisions worth noting:
+Design decisions:
 
 - **Claim correctness over throughput.** `FOR UPDATE SKIP LOCKED` is the
   standard Postgres pattern for a work queue; the status flip happens in
@@ -58,24 +53,21 @@ Design decisions worth noting:
   API selects `score::text` and parses it back to `f64`.
 - **Evaluation is a pure function.** `evaluate(spec, result)` in
   `src/eval.rs` takes two JSON values and returns a score plus a
-  per-check breakdown — trivially unit-testable, and the same code path
-  serves both `evaluate` and `complete`, so the previewed score is the
-  stored score.
+  per-check breakdown. The same code path serves both `evaluate` and
+  `complete`, so the previewed score is the stored score.
 - **No compile-time DB dependency.** All SQL goes through `sqlx::query`
   (runtime-checked), not `query!` macros, so `cargo build` needs no live
   database. Migrations run at startup via `sqlx::migrate!` and are
   tracked in `_sqlx_migrations`.
 - **One binary, one port.** The dashboard is served as a fallback
   `ServeDir`, so the demo is a single `cargo run` — no separate frontend
-  server, no CORS juggling in dev (permissive CORS is still enabled for
-  API consumers on other origins).
+  server. Permissive CORS is still enabled for API consumers on other
+  origins.
 
-## Run locally (Windows dev machine)
+## Run locally
 
 Prerequisites: Rust stable (MSVC toolchain + Visual Studio Build Tools
-for the linker) and PostgreSQL 16. On this machine both were installed
-with winget / the official EDB binaries — see
-[`scripts/setup-notes.md`](scripts/setup-notes.md) for the exact commands.
+for the linker) and PostgreSQL 16.
 
 ```cmd
 :: 1. Create the database + user (once)
@@ -141,7 +133,7 @@ migrations/           0001_create_tasks.sql
 static/               Dashboard: index.html, app.js, styles.css (vanilla JS, no build)
 tests/integration.rs  HTTP-level tests against a live DB (skips without DATABASE_URL)
 docs/API.md           Full endpoint reference with curl examples
-scripts/              setup-db.sql, seed.sql, run-dev.cmd, setup-notes.md
+scripts/              setup-db.sql, seed.sql, run-dev.cmd
 Dockerfile            Multi-stage build (rust:bookworm → debian-slim)
 docker-compose.yml    api + postgres:16
 ```
