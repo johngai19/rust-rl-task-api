@@ -4,7 +4,7 @@
 //! this at the dev database):
 //!
 //! ```cmd
-//! set DATABASE_URL=postgres://rust_rl:dev-only-password@127.0.0.1:5432/rust_rl_task_api_test
+//! set DATABASE_URL=postgres://rust_rl:<password>@127.0.0.1:5432/rust_rl_task_api_test
 //! cargo test --test integration
 //! ```
 //!

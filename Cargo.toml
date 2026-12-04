@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Rust backend API (Axum + Tokio + Postgres) for a training-task queue with a deterministic evaluation harness — portfolio demo for a Rust backend / RL training-environments role."
 license = "MIT"
-authors = ["John Wei <sandcabin83@gmail.com>"]
+authors = ["John Wei"]
 
 [[bin]]
 name = "rust-rl-task-api"

@@ -1,7 +1,7 @@
 -- seed.sql — demo tasks (run after migrations, e.g. after `cargo run` once,
 -- or against an empty DB; the app creates the table on startup).
 -- Run:
---   psql "postgres://rust_rl:dev-only-password@127.0.0.1:5432/rust_rl_task_api" -f scripts/seed.sql
+--   psql "postgres://rust_rl:<password>@127.0.0.1:5432/rust_rl_task_api" -f scripts/seed.sql
 
 INSERT INTO tasks (title, kind, payload, priority) VALUES
   ('GSM8K-style word problem #12', 'math',

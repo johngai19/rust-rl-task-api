@@ -94,7 +94,7 @@ Environment variables (see `.env.example`):
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `DATABASE_URL` | — (required) | e.g. `postgres://rust_rl:dev-only-password@127.0.0.1:5432/rust_rl_task_api` |
+| `DATABASE_URL` | — (required) | e.g. `postgres://rust_rl:<password>@127.0.0.1:5432/rust_rl_task_api` |
 | `HOST` | `127.0.0.1` | Bind address |
 | `PORT` | `3000` | Bind port |
 | `RUST_LOG` | `rust_rl_task_api=info,tower_http=info` | Log filter |
@@ -102,7 +102,7 @@ Environment variables (see `.env.example`):
 Seed demo data (optional):
 
 ```cmd
-psql "postgres://rust_rl:dev-only-password@127.0.0.1:5432/rust_rl_task_api" -f scripts/seed.sql
+psql "postgres://rust_rl:<password>@127.0.0.1:5432/rust_rl_task_api" -f scripts/seed.sql
 ```
 
 ### Docker
@@ -126,7 +126,7 @@ against a live database via `DATABASE_URL`; they skip gracefully when it
 is unset:
 
 ```cmd
-set DATABASE_URL=postgres://rust_rl:dev-only-password@127.0.0.1:5432/rust_rl_task_api_test
+set DATABASE_URL=postgres://rust_rl:<password>@127.0.0.1:5432/rust_rl_task_api_test
 cargo test
 ```
 

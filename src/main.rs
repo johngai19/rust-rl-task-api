@@ -3,7 +3,7 @@
 //!
 //! Configuration (environment variables, see `.env.example`):
 //! * `DATABASE_URL` (required) — e.g.
-//!   `postgres://rust_rl:dev-only-password@localhost:5432/rust_rl_task_api`
+//!   `postgres://rust_rl:<password>@localhost:5432/rust_rl_task_api`
 //! * `HOST` (default `127.0.0.1`), `PORT` (default `3000`)
 //! * `RUST_LOG` (default `rust_rl_task_api=info,tower_http=info`)
 //!

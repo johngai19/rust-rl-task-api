@@ -1,12 +1,12 @@
 -- setup-db.sql — create the app role + database (run once as superuser).
 -- Run: psql -U postgres -h 127.0.0.1 -f scripts/setup-db.sql
--- The password below is dev-only; change it for any shared environment
--- and update DATABASE_URL in .env to match.
+-- The password below is a demo placeholder; set your own value for any
+-- shared environment and update DATABASE_URL in .env to match.
 
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rust_rl') THEN
-    CREATE ROLE rust_rl LOGIN PASSWORD 'dev-only-password';
+    CREATE ROLE rust_rl LOGIN PASSWORD 'change-me';
   END IF;
 END
 $$;
