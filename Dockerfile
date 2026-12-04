@@ -4,6 +4,9 @@
 # (runtime-checked), and migrations are embedded with sqlx::migrate!.
 
 FROM rust:1.89-bookworm AS builder
+# NOTE 2026-12-04: first GHCR push stored the manifest but the tag PUT was
+# denied in the same second the package was created (first-push race);
+# this commit re-triggers CI so the tag push is retried on the live package.
 WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
