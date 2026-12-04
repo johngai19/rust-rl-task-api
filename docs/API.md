@@ -8,7 +8,7 @@ Errors are always `{ "error": "<message>" }` with the status below.
 | ------ | ------- |
 | `200` | OK |
 | `201` | Created (`POST /tasks`) |
-| `204` | No content (`DELETE /tasks/:id`) |
+| `204` | No content (`DELETE /tasks/{id}`) |
 | `400` | Validation error (empty title, bad status, `max_attempts` out of 1–10, …) |
 | `404` | Task id not found |
 | `409` | Conflict — queue empty on claim, task already completed, or claimed by another worker |
@@ -83,13 +83,13 @@ curl -s -X POST http://127.0.0.1:3000/tasks \
 # 201 + the task object (status "pending")
 ```
 
-### `GET /tasks/:id`
+### `GET /tasks/{id}`
 
 ```bash
 curl -s http://127.0.0.1:3000/tasks/9b2f…
 ```
 
-### `PATCH /tasks/:id`
+### `PATCH /tasks/{id}`
 Partial update of `title`, `kind`, `payload`, `priority`, `status`
 (`status` must be one of `pending|claimed|running|completed|failed`).
 Fields omitted are left unchanged.
@@ -99,7 +99,7 @@ curl -s -X PATCH http://127.0.0.1:3000/tasks/9b2f… \
   -H 'Content-Type: application/json' -d '{"priority": 20}'
 ```
 
-### `DELETE /tasks/:id`
+### `DELETE /tasks/{id}`
 Deletes the task; `204` with an empty body, `404` when unknown.
 
 ```bash
@@ -128,7 +128,7 @@ curl -s -X POST http://127.0.0.1:3000/tasks/claim \
 # 200 + the claimed task
 ```
 
-### `POST /tasks/:id/complete`
+### `POST /tasks/{id}/complete`
 Submit a result and finish the task. Body:
 `{"result": {…}, "worker_id": "worker-1"}` (optional). The result is scored
 by the deterministic harness against the task payload rubric and the score
@@ -141,7 +141,7 @@ curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/complete \
 # 200 + the task object with "status":"completed", "score":100.0
 ```
 
-### `POST /tasks/:id/fail`
+### `POST /tasks/{id}/fail`
 Report a failure. Body: `{"error": "…", "worker_id": "worker-1"}` (both
 optional). Retry policy — exponential backoff, capped at 300s:
 
@@ -161,7 +161,7 @@ curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/fail \
   -H 'Content-Type: application/json' -d '{"error":"worker crashed"}'
 ```
 
-### `POST /tasks/:id/retry`
+### `POST /tasks/{id}/retry`
 Reset a `failed` (or stuck) task to `pending`: clears worker, result,
 score, attempts and timestamps. `409` for completed tasks.
 
@@ -171,7 +171,7 @@ curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/retry
 
 ## Evaluation
 
-### `POST /tasks/:id/evaluate`
+### `POST /tasks/{id}/evaluate`
 Score a candidate result against the task payload rubric **without changing
 task state** — the same scoring `complete` applies. Body: `{"result": {…}}`.
 
