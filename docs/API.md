@@ -10,9 +10,33 @@ Errors are always `{ "error": "<message>" }` with the status below.
 | `201` | Created (`POST /tasks`) |
 | `204` | No content (`DELETE /tasks/{id}`) |
 | `400` | Validation error (empty title, bad status, `max_attempts` out of 1–10, …) |
+| `401` | Missing or incorrect `X-Api-Key` on a mutating endpoint |
 | `404` | Task id not found |
 | `409` | Conflict — queue empty on claim, task already completed, or claimed by another worker |
 | `500` | Database error (message deliberately generic) |
+
+## Authentication
+
+Mutating endpoints require the shared demo key in the `X-Api-Key` header.
+Reads and the dashboard stay public.
+
+| Requires `X-Api-Key` | Public |
+| --- | --- |
+| `POST /tasks`, `PATCH /tasks/{id}`, `DELETE /tasks/{id}` | `GET /health`, `GET /ready` |
+| `POST /tasks/claim`, `POST /tasks/{id}/complete` | `GET /tasks`, `GET /tasks/{id}` |
+| `POST /tasks/{id}/fail`, `POST /tasks/{id}/retry`, `POST /tasks/{id}/evaluate` | `GET /` (dashboard) |
+
+A missing or wrong key returns `401` with
+`{"error":"missing or invalid API key"}`. If the server has no `API_KEY`
+configured, every write is rejected (fail closed). The dashboard keeps the
+key in `sessionStorage` for the current tab only — never persisted, never
+shown back.
+
+```bash
+export API_KEY='the demo key'
+curl -s -X POST http://127.0.0.1:3000/tasks \
+  -H "X-Api-Key: $API_KEY" -H 'Content-Type: application/json' -d '…'
+```
 
 ## Health & readiness
 
@@ -76,6 +100,7 @@ Create a task. `title` and `kind` are required; `payload` defaults to `{}`,
 
 ```bash
 curl -s -X POST http://127.0.0.1:3000/tasks \
+  -H "X-Api-Key: $API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"title":"GSM8K-style word problem #12","kind":"math","priority":10,
        "payload":{"expected_answer":"42","required_fields":["reasoning"],
@@ -96,6 +121,7 @@ Fields omitted are left unchanged.
 
 ```bash
 curl -s -X PATCH http://127.0.0.1:3000/tasks/9b2f… \
+  -H "X-Api-Key: $API_KEY" \
   -H 'Content-Type: application/json' -d '{"priority": 20}'
 ```
 
@@ -103,7 +129,8 @@ curl -s -X PATCH http://127.0.0.1:3000/tasks/9b2f… \
 Deletes the task; `204` with an empty body, `404` when unknown.
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://127.0.0.1:3000/tasks/9b2f…
+curl -s -o /dev/null -w '%{http_code}\n' -H "X-Api-Key: $API_KEY" \
+  -X DELETE http://127.0.0.1:3000/tasks/9b2f…
 # 204
 ```
 
@@ -124,6 +151,7 @@ different task, and a task is never double-claimed.
 
 ```bash
 curl -s -X POST http://127.0.0.1:3000/tasks/claim \
+  -H "X-Api-Key: $API_KEY" \
   -H 'Content-Type: application/json' -d '{"worker_id":"worker-1"}'
 # 200 + the claimed task
 ```
@@ -136,6 +164,7 @@ is stored on the task. `409` if already completed or claimed by another worker.
 
 ```bash
 curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/complete \
+  -H "X-Api-Key: $API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"result":{"answer":"42","reasoning":"6 x 7","confidence":0.9},"worker_id":"worker-1"}'
 # 200 + the task object with "status":"completed", "score":100.0
@@ -158,6 +187,7 @@ query skips it until the delay elapses.
 
 ```bash
 curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/fail \
+  -H "X-Api-Key: $API_KEY" \
   -H 'Content-Type: application/json' -d '{"error":"worker crashed"}'
 ```
 
@@ -166,7 +196,8 @@ Reset a `failed` (or stuck) task to `pending`: clears worker, result,
 score, attempts and timestamps. `409` for completed tasks.
 
 ```bash
-curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/retry
+curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/retry \
+  -H "X-Api-Key: $API_KEY"
 ```
 
 ## Evaluation
@@ -177,6 +208,7 @@ task state** — the same scoring `complete` applies. Body: `{"result": {…}}`.
 
 ```bash
 curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/evaluate \
+  -H "X-Api-Key: $API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"result":{"answer":"43","reasoning":"guess"}}'
 ```
@@ -184,17 +216,22 @@ curl -s -X POST http://127.0.0.1:3000/tasks/9b2f…/evaluate \
 ```json
 {
   "task_id": "9b2f…",
-  "score": 60.0,
-  "passed": 3,
-  "total": 4,
+  "score": 57.14,
+  "passed": 4,
+  "total": 6,
   "checks": [
     {"name": "result_is_object", "passed": true, "detail": "result is a JSON object", "weight": 1.0},
     {"name": "has_answer", "passed": true, "detail": "result contains an 'answer' field", "weight": 1.0},
     {"name": "score_in_range", "passed": true, "detail": "no 'score' field present; nothing to range-check", "weight": 1.0},
-    {"name": "exact_match_answer", "passed": false, "detail": "expected \"42\", got \"43\"", "weight": 2.0}
+    {"name": "exact_match_answer", "passed": false, "detail": "expected \"42\", got \"43\"", "weight": 2.0},
+    {"name": "required_field:reasoning", "passed": true, "detail": "result contains required field 'reasoning'", "weight": 1.0},
+    {"name": "range:confidence", "passed": false, "detail": "confidence is missing or not a number in the result", "weight": 1.0}
   ]
 }
 ```
+
+Passed weight 4 of 7 (the three generic checks, the required field, but not
+exact match at weight 2 or the confidence range) → `100 * 4/7 = 57.14`.
 
 The rubric (see `src/eval.rs`): generic checks always run (result is an
 object, has an `answer`, numeric `score` field in [0, 100]); spec-declared

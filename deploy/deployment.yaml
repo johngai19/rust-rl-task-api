@@ -2,6 +2,8 @@
 # Image tag is written back here by CI (deploy/kustomization.yaml newTag).
 # DATABASE_URL comes from the cluster Secret rust-rl-task-api-db (applied
 # out-of-band via Semaphore k8s-db-secret-apply; never in git).
+# API_KEY comes from the cluster Secret rust-rl-task-api-apikey (same
+# out-of-band path; the shared demo key for mutating routes, never in git).
 # Ingress is plain HTTP on purpose: the public face is Cloudflare-proxied
 # (like blog-staging/nextjs-poc) and Cloudflare terminates TLS at the edge.
 # ngaisphere.com is deliberately outside the cluster's cert-manager DNS01
@@ -49,6 +51,11 @@ spec:
                 secretKeyRef:
                   name: rust-rl-task-api-db
                   key: DATABASE_URL
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: rust-rl-task-api-apikey
+                  key: API_KEY
           readinessProbe:
             httpGet:
               path: /ready

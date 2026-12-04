@@ -3,14 +3,48 @@
 
 const $ = (id) => document.getElementById(id);
 
+// The demo key lives in sessionStorage for this tab only — never persisted to
+// disk, never shown back to the user, sent as X-Api-Key on every call.
+const KEY_STORAGE = "rust-rl-api-key";
+
+function storedKey() {
+  return sessionStorage.getItem(KEY_STORAGE);
+}
+
+function updateKeyStatus() {
+  const el = $("key-status");
+  if (!el) return;
+  const has = !!storedKey();
+  el.textContent = has ? "API key set for this tab" : "no API key set";
+  el.className = has ? "badge ok" : "badge unknown";
+}
+
+// Prompt once for a mutating action; an empty/cancelled prompt aborts it.
+function ensureKey() {
+  let key = storedKey();
+  if (key) return key;
+  const entered = window.prompt("Enter the demo API key for writes (kept in this tab only):");
+  if (!entered || !entered.trim()) return null;
+  key = entered.trim();
+  sessionStorage.setItem(KEY_STORAGE, key);
+  updateKeyStatus();
+  return key;
+}
+
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...opts,
-  });
+  const headers = { "Content-Type": "application/json" };
+  const key = storedKey();
+  if (key) headers["X-Api-Key"] = key;
+  const res = await fetch(path, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
   const text = await res.text();
   let body = null;
   try { body = JSON.parse(text); } catch { body = text; }
+  if (res.status === 401) {
+    // Wrong or missing key: forget it so the next attempt prompts again.
+    sessionStorage.removeItem(KEY_STORAGE);
+    updateKeyStatus();
+    throw new Error("API key missing or incorrect — enter the demo key and try again.");
+  }
   if (!res.ok) {
     const msg = body && body.error ? body.error : `${res.status} ${res.statusText}`;
     throw new Error(msg);
@@ -90,6 +124,10 @@ document.querySelector("#task-table tbody").addEventListener("click", async (ev)
   const btn = ev.target.closest("button[data-act]");
   if (!btn) return;
   const { act, id } = btn.dataset;
+  if ((act === "retry" || act === "delete") && !ensureKey()) {
+    $("list-msg").textContent = "Enter the demo API key to change tasks.";
+    return;
+  }
   try {
     if (act === "show") {
       const t = await api(`/tasks/${id}`);
@@ -103,7 +141,7 @@ document.querySelector("#task-table tbody").addEventListener("click", async (ev)
       refreshList();
     } else if (act === "delete") {
       if (confirm("Delete this task?")) {
-        await fetch(`/tasks/${id}`, { method: "DELETE" });
+        await api(`/tasks/${id}`, { method: "DELETE" });
         refreshList();
       }
     }
@@ -121,6 +159,10 @@ $("create-form").addEventListener("submit", async (ev) => {
     payload = JSON.parse($("f-payload").value);
   } catch {
     $("create-msg").textContent = "Payload is not valid JSON.";
+    return;
+  }
+  if (!ensureKey()) {
+    $("create-msg").textContent = "Enter the demo API key to create tasks.";
     return;
   }
   try {
@@ -146,6 +188,10 @@ $("create-form").addEventListener("submit", async (ev) => {
 $("claim-btn").addEventListener("click", async () => {
   const workerId = $("worker-id").value.trim();
   if (!workerId) { $("claim-msg").textContent = "Worker id must not be empty."; return; }
+  if (!ensureKey()) {
+    $("claim-msg").textContent = "Enter the demo API key to claim tasks.";
+    return;
+  }
   try {
     const t = await api("/tasks/claim", {
       method: "POST",
@@ -187,6 +233,10 @@ function renderEval(ev) {
 
 $("evaluate-btn").addEventListener("click", async () => {
   if (!claimedId) { $("worker-msg").textContent = "Claim or open a task first."; return; }
+  if (!ensureKey()) {
+    $("worker-msg").textContent = "Enter the demo API key to use the worker actions.";
+    return;
+  }
   const result = readResult();
   if (result === null) return;
   try {
@@ -203,6 +253,10 @@ $("evaluate-btn").addEventListener("click", async () => {
 
 $("complete-btn").addEventListener("click", async () => {
   if (!claimedId) { $("worker-msg").textContent = "Claim or open a task first."; return; }
+  if (!ensureKey()) {
+    $("worker-msg").textContent = "Enter the demo API key to use the worker actions.";
+    return;
+  }
   const result = readResult();
   if (result === null) return;
   try {
@@ -220,6 +274,10 @@ $("complete-btn").addEventListener("click", async () => {
 
 $("fail-btn").addEventListener("click", async () => {
   if (!claimedId) { $("worker-msg").textContent = "Claim or open a task first."; return; }
+  if (!ensureKey()) {
+    $("worker-msg").textContent = "Enter the demo API key to use the worker actions.";
+    return;
+  }
   try {
     const t = await api(`/tasks/${claimedId}/fail`, {
       method: "POST",
@@ -234,6 +292,20 @@ $("fail-btn").addEventListener("click", async () => {
   }
 });
 
+// --- API key (session-only) ----------------------------------------------
+
+$("key-set").addEventListener("click", () => {
+  const entered = window.prompt("Enter the demo API key for writes (kept in this tab only):");
+  if (!entered || !entered.trim()) return;
+  sessionStorage.setItem(KEY_STORAGE, entered.trim());
+  updateKeyStatus();
+});
+
+$("key-clear").addEventListener("click", () => {
+  sessionStorage.removeItem(KEY_STORAGE);
+  updateKeyStatus();
+});
+
 // --- wiring ---------------------------------------------------------------
 
 $("refresh-btn").addEventListener("click", () => { refreshHealth(); refreshList(); });
@@ -244,5 +316,6 @@ setInterval(() => {
   if ($("auto-refresh").checked) { refreshHealth(); refreshList(); }
 }, 5000);
 
+updateKeyStatus();
 refreshHealth();
 refreshList();

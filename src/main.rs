@@ -4,6 +4,10 @@
 //! Configuration (environment variables, see `.env.example`):
 //! * `DATABASE_URL` (required) — e.g.
 //!   `postgres://rust_rl:<password>@localhost:5432/rust_rl_task_api`
+//! * `API_KEY` (optional but required for writes) — shared demo key checked
+//!   against the `X-Api-Key` header on every mutating route. When unset,
+//!   writes are rejected with 401 and a warning is logged at startup; reads
+//!   and the dashboard stay public.
 //! * `HOST` (default `127.0.0.1`), `PORT` (default `3000`)
 //! * `RUST_LOG` (default `rust_rl_task_api=info,tower_http=info`)
 //!
@@ -43,6 +47,18 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(3000);
 
+    // Shared demo key for the mutating routes. Empty or unset means no key
+    // is configured; the middleware then rejects every write (fail closed).
+    let api_key = std::env::var("API_KEY")
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty());
+    if api_key.is_none() {
+        tracing::warn!(
+            "API_KEY is not set — all mutating endpoints will return 401; reads stay public"
+        );
+    }
+
     let pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&database_url)
@@ -59,7 +75,7 @@ async fn main() {
         std::process::exit(1);
     }
 
-    let app = build_app(AppState { pool });
+    let app = build_app(AppState { pool, api_key });
 
     let addr: SocketAddr = format!("{host}:{port}").parse().unwrap_or_else(|e| {
         eprintln!("error: invalid HOST/PORT ({host}:{port}): {e}");

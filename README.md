@@ -87,6 +87,7 @@ Environment variables (see `.env.example`):
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
 | `DATABASE_URL` | — (required) | e.g. `postgres://rust_rl:<password>@127.0.0.1:5432/rust_rl_task_api` |
+| `API_KEY` | — (writes need it) | Shared demo key checked against `X-Api-Key` on mutating routes; unset = every write is 401 |
 | `HOST` | `127.0.0.1` | Bind address |
 | `PORT` | `3000` | Bind port |
 | `RUST_LOG` | `rust_rl_task_api=info,tower_http=info` | Log filter |
@@ -110,7 +111,7 @@ a healthy database, runs migrations on startup, and serves on `:3000`.
 ## Tests
 
 ```cmd
-cargo test            :: unit tests only (eval harness + backoff) — no DB needed
+cargo test            :: unit tests only (eval harness + backoff + API-key guard) — no DB needed
 ```
 
 Integration tests (`tests/integration.rs`) exercise the real HTTP routes
@@ -127,7 +128,7 @@ cargo test
 ```
 Cargo.toml            Axum 0.8, Tokio, sqlx (Postgres/rustls), serde, tower-http
 src/main.rs           Boot: env, tracing, pool, migrations, serve + graceful shutdown
-src/lib.rs            Routes, handlers, claim/backoff logic, error mapping (1 test)
+src/lib.rs            Routes, handlers, claim/backoff logic, API-key guard (2 tests)
 src/eval.rs           Deterministic evaluation harness (5 tests)
 migrations/           0001_create_tasks.sql
 static/               Dashboard: index.html, app.js, styles.css (vanilla JS, no build)
@@ -140,9 +141,11 @@ docker-compose.yml    api + postgres:16
 
 ## What I would do next
 
-- Auth: per-worker API keys and a `claimed_by` ownership check that is
-  enforced (today `worker_id` is advisory and `complete`/`fail` only check
-  it when supplied).
+- Auth: done for the demo. Writes need the shared demo key in `X-Api-Key`;
+  reads stay public. It is one key per deployment, not per worker. Still
+  open: per-worker keys and an enforced `claimed_by` ownership check, so
+  `worker_id` stops being advisory (today `complete`/`fail` only check it
+  when supplied).
 - Observability: Prometheus metrics (claim latency, queue depth by status,
   evaluation score histogram) and structured request ids.
 - A `running` heartbeat: workers renew a lease while a task runs, so a

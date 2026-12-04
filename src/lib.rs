@@ -19,10 +19,11 @@ pub mod eval;
 use std::time::Duration;
 
 use axum::{
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{Path, Query, Request, State},
+    http::{HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use chrono::{DateTime, Utc};
@@ -42,6 +43,10 @@ pub use eval::{evaluate, CheckResult, Evaluation};
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// Shared demo key for the mutating endpoints. `None` means no key is
+    /// configured, which the middleware treats as "deny every write" — the
+    /// guard fails closed rather than open.
+    pub api_key: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -76,6 +81,54 @@ impl IntoResponse for ApiError {
 }
 
 type ApiResult<T> = Result<T, ApiError>;
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+/// Compare the configured key with the caller-supplied one.
+///
+/// Fails closed: an unset key (`None`) never matches, and a missing header
+/// never matches. The byte loop accumulates XOR differences instead of
+/// short-circuiting, so the comparison does not leak how many leading bytes
+/// were correct; only the length check is visible.
+pub fn api_key_valid(expected: &Option<String>, provided: Option<&str>) -> bool {
+    match (expected.as_deref(), provided) {
+        (Some(expected), Some(provided)) => {
+            let a = expected.as_bytes();
+            let b = provided.as_bytes();
+            if a.len() != b.len() {
+                return false;
+            }
+            let mut diff = 0u8;
+            for (x, y) in a.iter().zip(b.iter()) {
+                diff |= x ^ y;
+            }
+            diff == 0
+        }
+        _ => false,
+    }
+}
+
+/// Middleware guarding the mutating routes: `X-Api-Key` must match the
+/// configured key. Reads stay public and are never routed through this.
+async fn require_api_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Request,
+    next: Next,
+) -> Response {
+    let provided = headers.get("x-api-key").and_then(|v| v.to_str().ok());
+    if api_key_valid(&state.api_key, provided) {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "missing or invalid API key" })),
+        )
+            .into_response()
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Models
@@ -205,16 +258,30 @@ fn task_from_row(row: &sqlx::postgres::PgRow) -> Task {
 // ---------------------------------------------------------------------------
 
 pub fn build_app(state: AppState) -> Router {
-    Router::new()
+    // Public: probes, reads, and the dashboard. No key required.
+    let public = Router::new()
         .route("/health", get(health))
         .route("/ready", get(readiness))
-        .route("/tasks", get(list_tasks).post(create_task))
+        .route("/tasks", get(list_tasks))
+        .route("/tasks/{id}", get(get_task));
+
+    // Protected: every route that changes data. The middleware runs before
+    // the handler, so an unauthenticated write never reaches the database.
+    let protected = Router::new()
+        .route("/tasks", post(create_task))
         .route("/tasks/claim", post(claim_task))
-        .route("/tasks/{id}", get(get_task).patch(update_task).delete(delete_task))
+        .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/tasks/{id}/complete", post(complete_task))
         .route("/tasks/{id}/fail", post(fail_task))
         .route("/tasks/{id}/retry", post(retry_task))
         .route("/tasks/{id}/evaluate", post(evaluate_task))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_api_key,
+        ));
+
+    public
+        .merge(protected)
         .fallback_service(tower_http::services::ServeDir::new("static"))
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
@@ -571,6 +638,24 @@ fn _unused_timeout() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api_key_fails_closed() {
+        // Unset expected key: nothing matches, not even an empty value.
+        assert!(!api_key_valid(&None, None));
+        assert!(!api_key_valid(&None, Some("")));
+        assert!(!api_key_valid(&None, Some("anything")));
+
+        let expected = Some("test-key".to_string());
+        // Missing header.
+        assert!(!api_key_valid(&expected, None));
+        // Wrong key, and a prefix of the right key.
+        assert!(!api_key_valid(&expected, Some("wrong")));
+        assert!(!api_key_valid(&expected, Some("test-ke")));
+        assert!(!api_key_valid(&expected, Some("test-keyy")));
+        // Right key.
+        assert!(api_key_valid(&expected, Some("test-key")));
+    }
 
     #[test]
     fn backoff_grows_exponentially_and_caps() {
